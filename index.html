@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ten days">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f6f3ee">
+<title>Ten days</title>
+<style>
+:root{--bg:#f6f3ee;--card:#fff;--ink:#1f1d1a;--muted:#6f6a62;--line:#e2ddd4;--accent:#2f5d50;--accent-soft:#dfe9e4;--warn:#8a5a14}
+@media (prefers-color-scheme:dark){:root{--bg:#161513;--card:#201f1c;--ink:#ece8e1;--muted:#a19b91;--line:#34322d;--accent:#7fb8a4;--accent-soft:#25332e;--warn:#d9a95c}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+main{max-width:640px;margin:0 auto;padding:16px 16px calc(96px + env(safe-area-inset-bottom))}
+h1{font-size:26px;margin:8px 0 4px}h2{font-size:20px;margin:0 0 10px}h3{font-size:16px;margin:18px 0 6px}
+p{margin:6px 0}.muted{color:var(--muted);font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:14px 0}
+label{display:block;font-weight:600;margin:14px 0 6px}
+textarea,input[type=text],input[type=url]{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px}
+textarea{min-height:76px;resize:vertical}
+button{font:inherit;border:0;border-radius:10px;padding:11px 16px;background:var(--accent);color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+button.small{padding:6px 12px;font-size:15px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.choice{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}
+.choice:last-child{border-bottom:0}.choice input{margin-top:5px;transform:scale(1.2)}
+.choice span b{display:block;font-weight:600}.choice span{font-size:15px}
+.seg{display:flex;gap:8px}.seg button{flex:1;background:var(--bg);color:var(--ink);border:1px solid var(--line)}
+.seg button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.band{display:grid;grid-template-columns:1fr auto auto auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.band:last-of-type{border-bottom:0}.band .v{min-width:48px;text-align:center;font-variant-numeric:tabular-nums;font-weight:600}
+.band button{width:40px;height:36px;padding:0;background:var(--bg);color:var(--ink);border:1px solid var(--line);font-size:20px}
+.total{margin-top:8px;font-weight:600}.total.ok{color:var(--accent)}.total.no{color:var(--warn)}
+input[type=range]{width:100%}
+.grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.sq{aspect-ratio:1;border-radius:10px;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:15px;background:var(--bg)}
+.sq.full{background:var(--accent);color:#fff;border-color:var(--accent)}
+.sq.half{background:linear-gradient(135deg,var(--accent) 50%,var(--bg) 50%);color:var(--ink)}
+.sq.future{opacity:.45}.sq.today{outline:2px solid var(--ink);outline-offset:2px}
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;max-width:213px;background:transparent;color:var(--muted);border-radius:0;padding:14px 6px}
+nav button.on{color:var(--accent);font-weight:700}
+.quote{font-size:19px;font-style:italic;margin:6px 0 10px}
+.pill{display:inline-block;background:var(--accent-soft);color:var(--ink);border-radius:999px;padding:3px 10px;font-size:13px}
+.steps{counter-reset:s}.step{border-left:3px solid var(--line);padding:2px 0 2px 12px;margin:14px 0}
+.note{border-left:3px solid var(--accent);padding:4px 0 4px 12px}
+svg{width:100%;height:auto;display:block}
+.hidden{display:none}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav id="nav" class="hidden">
+  <button data-tab="today">Today</button>
+  <button data-tab="beliefs">Beliefs</button>
+  <button data-tab="days">Days</button>
+</nav>
+<script>
+"use strict";
+const KEY = "tendays-v1";
+const BANDS = [
+  ["Shame and guilt", "feeling worthless, blaming yourself"],
+  ["Apathy and grief", "flat, hopeless, heavy, sad"],
+  ["Fear", "worry, dread, holding back"],
+  ["Desire and anger", "craving, frustration, resentment"],
+  ["Pride", "defensive, needing to be right"],
+  ["Courage and above", "willing, accepting, calm, at ease"]
+];
+const TRAPS = [
+  ["All or nothing", "seeing things in black and white"],
+  ["Overgeneralising", "one bad event becomes 'always' or 'never'"],
+  ["Mental filter", "dwelling on the negative, missing the rest"],
+  ["Discounting the positive", "good things 'don't count'"],
+  ["Jumping to conclusions", "mind reading, or predicting it will go badly"],
+  ["Magnifying or shrinking", "blowing up problems, playing down strengths"],
+  ["Emotional reasoning", "I feel it, so it must be true"],
+  ["Should statements", "should, must, ought to, at yourself or others"],
+  ["Labelling", "'I am a ...' instead of 'I did ...'"],
+  ["Blame", "all on yourself, or all on others"]
+];
+const fresh = () => ({ v: 1, start: null, beliefs: [], song: { title: "", url: "" }, quote: "", days: {}, runs: [] });
+let S;
+try { S = JSON.parse(localStorage.getItem(KEY)) || fresh(); } catch (e) { S = fresh(); }
+let tab = "today", openBelief = null;
+const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ymd = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+const parse = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return ymd(d); };
+const today = () => ymd(new Date());
+const dayNo = () => S.start ? Math.round((parse(today()) - parse(S.start)) / 864e5) + 1 : 0;
+const day = k => (S.days[k] ||= { intention: "", watch: null, quoteRead: false, map: [0, 0, 0, 0, 0, 0], moment: "", good: "", kept: null, journal: "" });
+const mornDone = d => !!(d && d.intention.trim());
+const eveDone = d => !!(d && d.map.reduce((a, b) => a + b, 0) === 100 && d.kept !== null);
+const status = k => { const d = S.days[k]; const n = (mornDone(d) ? 1 : 0) + (eveDone(d) ? 1 : 0); return n === 2 ? "full" : n === 1 ? "half" : "none"; };
+const active = () => { const i = S.beliefs.findIndex(b => !b.done); return i < 0 ? null : i; };
+const app = document.getElementById("app"), nav = document.getElementById("nav");
+
+function render() {
+  if (!S.start) { nav.classList.add("hidden"); return setup(); }
+  nav.classList.remove("hidden");
+  nav.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  if (tab === "today") renderToday(); else if (tab === "beliefs") renderBeliefs(); else renderDays();
+  window.scrollTo(0, 0);
+}
+nav.addEventListener("click", e => { const t = e.target.closest("button"); if (t) { tab = t.dataset.tab; openBelief = null; render(); } });
+
+function setup() {
+  app.innerHTML = `
+  <h1>Ten days</h1>
+  <p>Ten minutes a day for ten days. A short intention in the morning, a short review in the evening, and one belief at a time to take apart.</p>
+  <div class="card">
+    <h2>Your three beliefs</h2>
+    <p class="muted">The three beliefs about yourself that hold you back most. In your own words, the way they sound in your head.</p>
+    ${[0, 1, 2].map(i => `<label for="b${i}">Belief ${i + 1}</label><textarea id="b${i}" rows="2"></textarea>`).join("")}
+  </div>
+  <div class="card">
+    <h2>If you want: a song and a quote</h2>
+    <label for="st">A song that lifts you</label><input type="text" id="st" placeholder="Title and artist">
+    <label for="su">Link to it</label><input type="url" id="su" placeholder="Paste a Spotify, Apple Music or YouTube link">
+    <label for="q">One quote to read out loud each morning</label><textarea id="q" rows="2"></textarea>
+  </div>
+  <button id="go">Start day one today</button>
+  <p class="muted" id="err"></p>
+  <p class="muted">Everything you write stays on this device. Nothing is sent anywhere.</p>`;
+  document.getElementById("go").onclick = () => {
+    const b = [0, 1, 2].map(i => document.getElementById("b" + i).value.trim()).filter(Boolean);
+    if (!b.length) { document.getElementById("err").textContent = "Write at least one belief to start."; return; }
+    S.beliefs = b.map(text => ({ text, before: 50, traps: [], evFor: "", evAgainst: "", friend: "", protects: "", gets: "", costs: "", reframe: "", oldAfter: 50, newBelief: 50, done: false }));
+    S.song = { title: document.getElementById("st").value.trim(), url: document.getElementById("su").value.trim() };
+    S.quote = document.getElementById("q").value.trim();
+    S.start = today(); save(); tab = "today"; render();
+  };
+}
+
+function renderToday() {
+  const k = today(), d = day(k), n = dayNo(), ai = active();
+  if (d.watch === null && ai !== null) d.watch = ai;
+  const yk = addDays(k, -1), missedYesterday = n > 1 && n <= 11 && status(yk) === "none";
+  if (n > 10) return renderEnd();
+  const total = d.map.reduce((a, b) => a + b, 0);
+  app.innerHTML = `
+  <h1>Day ${n} of 10</h1>
+  ${missedYesterday ? `<p class="note">Yesterday is empty. The rule: never miss twice.</p>` : ""}
+  <div class="card">
+    <h2>Morning</h2>
+    ${S.quote ? `<p class="quote">${esc(S.quote)}</p>
+      <label class="choice" style="font-weight:400"><input type="checkbox" id="qr" ${d.quoteRead ? "checked" : ""}><span>Read it out loud today</span></label>` : ""}
+    ${S.song.url ? `<p><a href="${esc(S.song.url)}" target="_blank" rel="noopener">▶ ${esc(S.song.title || "Your song")}</a></p>` : (S.song.title ? `<p class="muted">Your song: ${esc(S.song.title)}</p>` : "")}
+    <label for="int">My intention for today</label>
+    <textarea id="int" rows="2">${esc(d.intention)}</textarea>
+    <label>The belief I watch for today</label>
+    ${S.beliefs.map((b, i) => `<label class="choice" style="font-weight:400"><input type="radio" name="w" value="${i}" ${d.watch === i ? "checked" : ""}><span>${esc(b.text)}</span></label>`).join("")}
+  </div>
+  <div class="card">
+    <h2>Evening</h2>
+    <label>How was today spread across these states?</label>
+    <p class="muted">Rough is fine. Steps of 10, adding up to 100%. After David R. Hawkins, <i>Letting Go</i>.</p>
+    ${BANDS.map((b, i) => `<div class="band"><span><b>${b[0]}</b><br><span class="muted">${b[1]}</span></span>
+      <button data-m="${i}" data-d="-10" aria-label="less">−</button><span class="v" id="v${i}">${d.map[i]}%</span><button data-m="${i}" data-d="10" aria-label="more">+</button></div>`).join("")}
+    <p class="total ${total === 100 ? "ok" : "no"}" id="tot">${totalText(total)}</p>
+    <label for="mom">When did the belief show up today? What happened?</label>
+    <textarea id="mom">${esc(d.moment)}</textarea>
+    <label for="good">One thing that went well</label>
+    <textarea id="good" rows="2">${esc(d.good)}</textarea>
+    <label>Did I keep my intention?</label>
+    <div class="seg"><button data-k="yes" class="${d.kept === true ? "on" : ""}">Yes</button><button data-k="no" class="${d.kept === false ? "on" : ""}">No</button></div>
+    <label for="jr">Anything else, if you want to write more</label>
+    <textarea id="jr">${esc(d.journal)}</textarea>
+  </div>
+  <p class="muted">Saved as you type. Today: ${statusText(status(k))}.</p>`;
+  const bind = (id, f) => { const el = document.getElementById(id); if (el) el.addEventListener("input", () => { d[f] = el.value; save(); }); };
+  bind("int", "intention"); bind("mom", "moment"); bind("good", "good"); bind("jr", "journal");
+  const qr = document.getElementById("qr"); if (qr) qr.onchange = () => { d.quoteRead = qr.checked; save(); };
+  app.querySelectorAll("input[name=w]").forEach(r => r.onchange = () => { d.watch = +r.value; save(); });
+  app.querySelectorAll("[data-m]").forEach(b => b.onclick = () => {
+    const i = +b.dataset.m, delta = +b.dataset.d, sum = d.map.reduce((a, c) => a + c, 0);
+    if (delta > 0 && sum >= 100) return;
+    d.map[i] = Math.min(100, Math.max(0, d.map[i] + delta)); save();
+    document.getElementById("v" + i).textContent = d.map[i] + "%";
+    const t = d.map.reduce((a, c) => a + c, 0), el = document.getElementById("tot");
+    el.textContent = totalText(t); el.className = "total " + (t === 100 ? "ok" : "no");
+  });
+  app.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { d.kept = b.dataset.k === "yes"; save(); renderToday(); });
+}
+const totalText = t => t === 100 ? "Total 100%" : `Total ${t}%: ${100 - t}% still to place`;
+const statusText = s => s === "full" ? "morning and evening done" : s === "half" ? "one of morning and evening done" : "not started";
+
+function renderBeliefs() {
+  if (openBelief !== null) return renderBelief(openBelief);
+  const ai = active();
+  app.innerHTML = `<h1>Beliefs</h1>
+  <p class="muted">One at a time. Move to the next when you believe the new version more than the old one. After David D. Burns, <i>Feeling Good</i>.</p>
+  ${S.beliefs.map((b, i) => `<div class="card">
+    <p>${b.done ? `<span class="pill">Reframed</span>` : i === ai ? `<span class="pill">Working on now</span>` : `<span class="pill">Waiting</span>`}</p>
+    <p><b>${esc(b.text)}</b></p>
+    ${b.done ? `<p class="muted">Old belief: ${b.before}% then ${b.oldAfter}%. New one: ${b.newBelief}%.</p><p><i>${esc(b.reframe)}</i></p>` : ""}
+    ${(i === ai || b.done) ? `<button class="small ${b.done ? "ghost" : ""}" data-open="${i}">${b.done ? "Look again" : "Work on it"}</button>` : ""}
+  </div>`).join("")}
+  ${S.beliefs.length < 3 ? `<button class="ghost small" id="addb">Add a belief</button>` : ""}`;
+  app.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { openBelief = +b.dataset.open; render(); });
+  const ab = document.getElementById("addb");
+  if (ab) ab.onclick = () => { const t = prompt("The belief, in your own words"); if (t && t.trim()) { S.beliefs.push({ text: t.trim(), before: 50, traps: [], evFor: "", evAgainst: "", friend: "", protects: "", gets: "", costs: "", reframe: "", oldAfter: 50, newBelief: 50, done: false }); save(); render(); } };
+}
+
+function renderBelief(i) {
+  const b = S.beliefs[i];
+  app.innerHTML = `
+  <p><button class="ghost small" id="back">Back</button></p>
+  <h1 style="font-size:21px">${esc(b.text)}</h1>
+  <div class="card">
+    <div class="step"><label>1. How strongly do you believe it right now?</label>
+      <input type="range" min="0" max="100" step="5" id="before" value="${b.before}"><p class="muted"><span id="beforeV">${b.before}</span>%</p></div>
+    <div class="step"><label>2. Which thinking traps are in it?</label>
+      ${TRAPS.map((t, j) => `<label class="choice" style="font-weight:400;margin:0"><input type="checkbox" data-t="${j}" ${b.traps.includes(j) ? "checked" : ""}><span><b>${t[0]}</b>${t[1]}</span></label>`).join("")}</div>
+    <div class="step"><label for="evFor">3. The evidence for it</label><textarea id="evFor">${esc(b.evFor)}</textarea>
+      <label for="evAgainst">The evidence against it</label><textarea id="evAgainst">${esc(b.evAgainst)}</textarea></div>
+    <div class="step"><label for="friend">4. If a good friend said this about himself, what would you tell him?</label><textarea id="friend">${esc(b.friend)}</textarea></div>
+    <div class="step"><label for="protects">5. What does this belief protect you from?</label><textarea id="protects" rows="2">${esc(b.protects)}</textarea>
+      <label for="gets">What does holding it get you?</label><textarea id="gets" rows="2">${esc(b.gets)}</textarea>
+      <label for="costs">What does it cost you?</label><textarea id="costs" rows="2">${esc(b.costs)}</textarea></div>
+    <div class="step"><label for="reframe">6. Your reframe: a truer sentence you can believe</label><textarea id="reframe">${esc(b.reframe)}</textarea></div>
+    <div class="step"><label>7. Now, how strongly do you believe the old belief?</label>
+      <input type="range" min="0" max="100" step="5" id="oldAfter" value="${b.oldAfter}"><p class="muted"><span id="oldAfterV">${b.oldAfter}</span>%</p>
+      <label>And the reframe?</label>
+      <input type="range" min="0" max="100" step="5" id="newBelief" value="${b.newBelief}"><p class="muted"><span id="newBeliefV">${b.newBelief}</span>%</p></div>
+    <p id="verdict" class="note"></p>
+    <div class="row"><button id="done" class="${b.done ? "ghost" : ""}">${b.done ? "Mark as still open" : "Mark as reframed"}</button></div>
+  </div>`;
+  document.getElementById("back").onclick = () => { openBelief = null; render(); };
+  ["evFor", "evAgainst", "friend", "protects", "gets", "costs", "reframe"].forEach(f => document.getElementById(f).addEventListener("input", e => { b[f] = e.target.value; save(); }));
+  const verdict = () => { document.getElementById("verdict").textContent = b.reframe.trim() && b.newBelief > b.oldAfter ? "You believe the reframe more than the old belief. You can move on to the next one." : "Move on when you believe the reframe more than the old belief."; };
+  ["before", "oldAfter", "newBelief"].forEach(f => document.getElementById(f).addEventListener("input", e => { b[f] = +e.target.value; document.getElementById(f + "V").textContent = b[f]; save(); verdict(); }));
+  document.getElementById("reframe").addEventListener("input", verdict);
+  app.querySelectorAll("[data-t]").forEach(c => c.onchange = () => { const j = +c.dataset.t; b.traps = c.checked ? [...new Set([...b.traps, j])] : b.traps.filter(x => x !== j); save(); });
+  document.getElementById("done").onclick = () => { b.done = !b.done; save(); openBelief = null; render(); };
+  verdict();
+}
+
+function chart(keys) {
+  const pts = keys.map((k, i) => { const d = S.days[k]; return d && eveDone(d) ? [i, d.map[5]] : null; }).filter(Boolean);
+  const W = 300, H = 120, x = i => 20 + i * (W - 30) / 9, y = v => H - 20 - v * (H - 35) / 100;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Share of each day at courage and above">
+    <line x1="20" y1="${y(0)}" x2="${W - 10}" y2="${y(0)}" stroke="currentColor" opacity=".2"/>
+    <line x1="20" y1="${y(100)}" x2="${W - 10}" y2="${y(100)}" stroke="currentColor" opacity=".1"/>
+    <text x="0" y="${y(100) + 4}" font-size="9" fill="currentColor" opacity=".6">100</text>
+    <text x="8" y="${y(0) + 4}" font-size="9" fill="currentColor" opacity=".6">0</text>
+    ${keys.map((k, i) => `<text x="${x(i) - 3}" y="${H - 4}" font-size="9" fill="currentColor" opacity=".6">${i + 1}</text>`).join("")}
+    ${pts.length > 1 ? `<polyline fill="none" stroke="var(--accent)" stroke-width="2.5" points="${pts.map(p => x(p[0]) + "," + y(p[1])).join(" ")}"/>` : ""}
+    ${pts.map(p => `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="3.5" fill="var(--accent)"/>`).join("")}
+  </svg>`;
+}
+
+function renderDays() {
+  const keys = [...Array(10)].map((_, i) => addDays(S.start, i)), t = today();
+  const done = keys.filter(k => status(k) === "full").length, half = keys.filter(k => status(k) === "half").length;
+  app.innerHTML = `<h1>Days</h1>
+  <div class="card"><div class="grid">
+    ${keys.map((k, i) => `<div class="sq ${k > t ? "future" : status(k)} ${k === t ? "today" : ""}">${i + 1}</div>`).join("")}
+  </div>
+  <p class="muted" style="margin-top:12px">Full: morning and evening. Half: one of them. ${done} full, ${half} half so far.</p>
+  <p class="note">The rule: never miss twice.</p></div>
+  <div class="card"><h2>Courage and above</h2><p class="muted">The share of each day you put at courage or above.</p>${chart(keys)}</div>
+  <div class="card"><h2>Your data</h2>
+    <p class="muted">It lives only in this browser on this device. Save a copy now and then.</p>
+    <div class="row"><button class="small" id="exp">Save a backup</button><button class="small ghost" id="imp">Restore a backup</button></div>
+    <input type="file" id="file" accept="application/json" class="hidden"></div>`;
+  document.getElementById("exp").onclick = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: "application/json" }));
+    a.download = "ten-days-backup-" + today() + ".json"; a.click();
+  };
+  const f = document.getElementById("file");
+  document.getElementById("imp").onclick = () => f.click();
+  f.onchange = () => { const r = new FileReader(); r.onload = () => { try { const x = JSON.parse(r.result); if (x && x.v === 1) { S = x; save(); render(); } } catch (e) { alert("That file could not be read."); } }; if (f.files[0]) r.readAsText(f.files[0]); };
+}
+
+function renderEnd() {
+  const keys = [...Array(10)].map((_, i) => addDays(S.start, i));
+  const done = keys.filter(k => status(k) === "full").length, half = keys.filter(k => status(k) === "half").length;
+  const kept = keys.filter(k => S.days[k] && S.days[k].kept === true).length;
+  app.innerHTML = `<h1>Ten days are done</h1>
+  <div class="card"><p>${done} full days, ${half} half days. Intention kept on ${kept} of 10 days.</p>
+  <p>Beliefs reframed: ${S.beliefs.filter(b => b.done).length} of ${S.beliefs.length}.</p>
+  <h3>Courage and above</h3>${chart(keys)}</div>
+  <div class="card"><h2>Another ten?</h2><p class="muted">Your beliefs, song and quote carry over. The days start again from today.</p>
+  <button id="again">Run another ten</button></div>`;
+  document.getElementById("again").onclick = () => { S.runs.push({ start: S.start, days: keys.map(k => S.days[k] || null) }); S.start = today(); save(); tab = "today"; render(); };
+}
+
+render();
+</script>
+</body>
+</html>
