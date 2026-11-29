@@ -23,7 +23,7 @@ textarea,input[type=text],input[type=url]{width:100%;font:inherit;color:inherit;
 textarea{min-height:76px;resize:vertical}
 button{font:inherit;border:0;border-radius:10px;padding:11px 16px;background:var(--accent);color:#fff;cursor:pointer}
 button.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent)}
-button.small{padding:6px 12px;font-size:15px}
+button.small{padding:6px 12px;font-size:15px;min-height:44px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .choice{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}
 .choice:last-child{border-bottom:0}.choice input{margin-top:5px;transform:scale(1.2)}
@@ -39,7 +39,7 @@ input[type=range]{width:100%}
 .sq{aspect-ratio:1;border-radius:10px;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:15px;background:var(--bg)}
 .sq.full{background:var(--accent);color:#fff;border-color:var(--accent)}
 .sq.half{background:linear-gradient(135deg,var(--accent) 50%,var(--bg) 50%);color:var(--ink)}
-.sq.future{opacity:.45}.sq.today{outline:2px solid var(--ink);outline-offset:2px}
+button.sq{padding:0;color:var(--ink);border:1px solid var(--line);width:100%}button.sq.full{color:#fff;border-color:var(--accent)}.sq.future{opacity:.45}.sq.today{outline:2px solid var(--ink);outline-offset:2px}
 nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
 nav button{flex:1;max-width:213px;background:transparent;color:var(--muted);border-radius:0;padding:14px 6px}
 nav button.on{color:var(--accent);font-weight:700}
@@ -57,6 +57,7 @@ a{color:var(--accent)}
 <nav id="nav" class="hidden">
   <button data-tab="today">Today</button>
   <button data-tab="beliefs">Beliefs</button>
+  <button data-tab="notes">Notes</button>
   <button data-tab="days">Days</button>
 </nav>
 <script>
@@ -85,15 +86,36 @@ const TRAPS = [
 const fresh = () => ({ v: 1, start: null, beliefs: [], song: { title: "", url: "" }, quote: "", days: {}, runs: [] });
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY)) || fresh(); } catch (e) { S = fresh(); }
-let tab = "today", openBelief = null;
+// Older copies lack the newer fields. Add them without touching anything already there.
+const BLANKDAY = () => ({ intention: "", watch: null, quoteRead: false, map: [0, 0, 0, 0, 0, 0], moment: "", good: "", kept: null, journal: "" });
+const BLANKBELIEF = () => ({ text: "", before: 50, traps: [], evFor: "", evAgainst: "", friend: "", protects: "", gets: "", costs: "", reframe: "", oldAfter: 50, newBelief: 50, done: false, history: [] });
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const upgrade = x => {
+  x.beliefs = Array.isArray(x.beliefs) ? x.beliefs.map(b => { const o = Object.assign(BLANKBELIEF(), b || {}); o.text = String(o.text); ["before", "oldAfter", "newBelief"].forEach(f => o[f] = Number(o[f]) || 0); o.traps = Array.isArray(o.traps) ? o.traps.map(Number) : []; o.history = Array.isArray(o.history) ? o.history.filter(h => h && DATE.test(h.until)) : []; return o; }) : [];
+  const days = {}; Object.keys(x.days || {}).filter(k => DATE.test(k)).forEach(k => { const d = Object.assign(BLANKDAY(), x.days[k] || {}); d.map = Array.isArray(d.map) && d.map.length === 6 ? d.map.map(v => Number(v) || 0) : [0, 0, 0, 0, 0, 0]; ["intention", "moment", "good", "journal"].forEach(f => d[f] = String(d[f] ?? "")); days[k] = d; }); x.days = days;
+  x.reflections = Array.isArray(x.reflections) ? x.reflections.filter(r => r && DATE.test(r.date)).map(r => ({ date: r.date, text: String(r.text ?? "") })) : [];
+  x.song = Object.assign({ title: "", url: "" }, x.song || {}); x.quote = String(x.quote || ""); x.runs = Array.isArray(x.runs) ? x.runs.filter(r => r && DATE.test(r.start)) : [];
+  if (x.start && !DATE.test(x.start)) x.start = null;
+  x.draft = String(x.draft || ""); x.lastBackup = DATE.test(x.lastBackup || "") ? x.lastBackup : null;
+  return x;
+};
+upgrade(S);
+let tab = "today", openBelief = null, viewDay = null, editBelief = null, editExtras = false, noteFilter = "all";
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const ymd = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 const parse = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
 const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return ymd(d); };
-const today = () => ymd(new Date());
+// A day runs until 04:00, so an evening review written after midnight counts for the evening it belongs to.
+const today = () => { const d = new Date(); if (d.getHours() < 4) d.setDate(d.getDate() - 1); return ymd(d); };
+const nice = k => parse(k).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
 const dayNo = () => S.start ? Math.round((parse(today()) - parse(S.start)) / 864e5) + 1 : 0;
-const day = k => (S.days[k] ||= { intention: "", watch: null, quoteRead: false, map: [0, 0, 0, 0, 0, 0], moment: "", good: "", kept: null, journal: "" });
+const day = k => (S.days[k] ||= BLANKDAY());
+// Day number inside the run the date belongs to (earlier runs are kept after "Run another ten").
+const runStart = k => { const starts = [...S.runs.map(r => r.start), S.start].filter(Boolean).sort().filter(x => x <= k); return starts[starts.length - 1] || S.start; };
+const dayIn = k => Math.round((parse(k) - parse(runStart(k))) / 864e5) + 1;
+const safeUrl = u => /^https?:\/\//i.test(u || "");
+try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 const mornDone = d => !!(d && d.intention.trim());
 const eveDone = d => !!(d && d.map.reduce((a, b) => a + b, 0) === 100 && d.kept !== null);
 const status = k => { const d = S.days[k]; const n = (mornDone(d) ? 1 : 0) + (eveDone(d) ? 1 : 0); return n === 2 ? "full" : n === 1 ? "half" : "none"; };
@@ -104,10 +126,10 @@ function render() {
   if (!S.start) { nav.classList.add("hidden"); return setup(); }
   nav.classList.remove("hidden");
   nav.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
-  if (tab === "today") renderToday(); else if (tab === "beliefs") renderBeliefs(); else renderDays();
+  if (tab === "today") renderToday(); else if (tab === "beliefs") renderBeliefs(); else if (tab === "notes") renderNotes(); else renderDays();
   window.scrollTo(0, 0);
 }
-nav.addEventListener("click", e => { const t = e.target.closest("button"); if (t) { tab = t.dataset.tab; openBelief = null; render(); } });
+nav.addEventListener("click", e => { const t = e.target.closest("button"); if (t) { tab = t.dataset.tab; openBelief = null; viewDay = null; editBelief = null; editExtras = false; render(); } });
 
 function setup() {
   app.innerHTML = `
@@ -126,11 +148,14 @@ function setup() {
   </div>
   <button id="go">Start day one today</button>
   <p class="muted" id="err"></p>
-  <p class="muted">Everything you write stays on this device. Nothing is sent anywhere.</p>`;
+  <p class="muted">Everything you write stays on this device. Nothing is sent anywhere.</p>
+  <div class="card"><h2>Already started on another device?</h2><p class="muted">Bring your days here from a backup file.</p>
+  <button class="small ghost" id="imp">Restore a backup</button><input type="file" id="file" accept=".json,application/json" class="hidden"></div>`;
+  wireData();
   document.getElementById("go").onclick = () => {
     const b = [0, 1, 2].map(i => document.getElementById("b" + i).value.trim()).filter(Boolean);
     if (!b.length) { document.getElementById("err").textContent = "Write at least one belief to start."; return; }
-    S.beliefs = b.map(text => ({ text, before: 50, traps: [], evFor: "", evAgainst: "", friend: "", protects: "", gets: "", costs: "", reframe: "", oldAfter: 50, newBelief: 50, done: false }));
+    S.beliefs = b.map(text => ({ text, before: 50, traps: [], evFor: "", evAgainst: "", friend: "", protects: "", gets: "", costs: "", reframe: "", oldAfter: 50, newBelief: 50, done: false, history: [] }));
     S.song = { title: document.getElementById("st").value.trim(), url: document.getElementById("su").value.trim() };
     S.quote = document.getElementById("q").value.trim();
     S.start = today(); save(); tab = "today"; render();
@@ -138,19 +163,23 @@ function setup() {
 }
 
 function renderToday() {
-  const k = today(), d = day(k), n = dayNo(), ai = active();
-  if (d.watch === null && ai !== null) d.watch = ai;
-  const yk = addDays(k, -1), missedYesterday = n > 1 && n <= 11 && status(yk) === "none";
-  if (n > 10) return renderEnd();
+  const past = viewDay !== null && viewDay < today();
+  const k = past ? viewDay : today(), d = day(k), ai = active();
+  const n = past ? dayIn(k) : dayNo();
+  if (d.watch === null && ai !== null && !past) d.watch = ai;
+  const yk = addDays(k, -1), missedYesterday = !past && n > 1 && n <= 11 && status(yk) === "none";
+  if (n > 10 && !past) return renderEnd();
   const total = d.map.reduce((a, b) => a + b, 0);
   app.innerHTML = `
   <h1>Day ${n} of 10</h1>
+  ${past ? `<p class="note">Looking back at day ${n}, ${parse(k).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}. You can fill in or change anything here; it saves as you type.</p>
+  <p><button class="small" id="backToday">Back to today</button></p>` : ""}
   ${missedYesterday ? `<p class="note">Yesterday is empty. The rule: never miss twice.</p>` : ""}
   <div class="card">
     <h2>Morning</h2>
     ${S.quote ? `<p class="quote">${esc(S.quote)}</p>
       <label class="choice" style="font-weight:400"><input type="checkbox" id="qr" ${d.quoteRead ? "checked" : ""}><span>Read it out loud today</span></label>` : ""}
-    ${S.song.url ? `<p><a href="${esc(S.song.url)}" target="_blank" rel="noopener">▶ ${esc(S.song.title || "Your song")}</a></p>` : (S.song.title ? `<p class="muted">Your song: ${esc(S.song.title)}</p>` : "")}
+    ${safeUrl(S.song.url) ? `<p><a href="${esc(S.song.url)}" target="_blank" rel="noopener">▶ ${esc(S.song.title || "Your song")}</a></p>` : (S.song.title ? `<p class="muted">Your song: ${esc(S.song.title)}</p>` : "")}
     <label for="int">My intention for today</label>
     <textarea id="int" rows="2">${esc(d.intention)}</textarea>
     <label>The belief I watch for today</label>
@@ -172,8 +201,10 @@ function renderToday() {
     <label for="jr">Anything else, if you want to write more</label>
     <textarea id="jr">${esc(d.journal)}</textarea>
   </div>
-  <p class="muted">Saved as you type. Today: ${statusText(status(k))}.</p>`;
-  const bind = (id, f) => { const el = document.getElementById(id); if (el) el.addEventListener("input", () => { d[f] = el.value; save(); }); };
+  <p class="muted" id="stat">Saved as you type. ${past ? "Day " + n : "Today"}: ${statusText(status(k))}.</p>`;
+  const restat = () => { const e = document.getElementById("stat"); if (e) e.textContent = "Saved as you type. " + (past ? "Day " + n : "Today") + ": " + statusText(status(k)) + "."; };
+  const bt = document.getElementById("backToday"); if (bt) bt.onclick = () => { viewDay = null; tab = "today"; render(); };
+  const bind = (id, f) => { const el = document.getElementById(id); if (el) el.addEventListener("input", () => { d[f] = el.value; save(); restat(); }); };
   bind("int", "intention"); bind("mom", "moment"); bind("good", "good"); bind("jr", "journal");
   const qr = document.getElementById("qr"); if (qr) qr.onchange = () => { d.quoteRead = qr.checked; save(); };
   app.querySelectorAll("input[name=w]").forEach(r => r.onchange = () => { d.watch = +r.value; save(); });
@@ -183,7 +214,7 @@ function renderToday() {
     d.map[i] = Math.min(100, Math.max(0, d.map[i] + delta)); save();
     document.getElementById("v" + i).textContent = d.map[i] + "%";
     const t = d.map.reduce((a, c) => a + c, 0), el = document.getElementById("tot");
-    el.textContent = totalText(t); el.className = "total " + (t === 100 ? "ok" : "no");
+    el.textContent = totalText(t); el.className = "total " + (t === 100 ? "ok" : "no"); restat();
   });
   app.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { d.kept = b.dataset.k === "yes"; save(); renderToday(); });
 }
@@ -197,14 +228,37 @@ function renderBeliefs() {
   <p class="muted">One at a time. Move to the next when you believe the new version more than the old one. After David D. Burns, <i>Feeling Good</i>.</p>
   ${S.beliefs.map((b, i) => `<div class="card">
     <p>${b.done ? `<span class="pill">Reframed</span>` : i === ai ? `<span class="pill">Working on now</span>` : `<span class="pill">Waiting</span>`}</p>
-    <p><b>${esc(b.text)}</b></p>
+    ${editBelief === i ? `<label for="eb">Your words for it now</label><textarea id="eb" rows="3">${esc(b.text)}</textarea>
+      <div class="row" style="margin-top:8px"><button class="small" id="ebSave">Save</button><button class="small ghost" id="ebCancel">Cancel</button></div>
+      <p class="muted">The earlier wording is kept below, with its date, so you can see how it changes.</p>`
+    : `<p><b>${esc(b.text)}</b></p>`}
+    ${b.history.length ? `<details><summary class="muted">Earlier wordings (${b.history.length})</summary>${b.history.slice().reverse().map(h => `<p class="muted">Until ${esc(nice(h.until))}: ${esc(h.text)}</p>`).join("")}</details>` : ""}
     ${b.done ? `<p class="muted">Old belief: ${b.before}% then ${b.oldAfter}%. New one: ${b.newBelief}%.</p><p><i>${esc(b.reframe)}</i></p>` : ""}
-    ${(i === ai || b.done) ? `<button class="small ${b.done ? "ghost" : ""}" data-open="${i}">${b.done ? "Look again" : "Work on it"}</button>` : ""}
+    <div class="row">${(i === ai || b.done) ? `<button class="small ${b.done ? "ghost" : ""}" data-open="${i}">${b.done ? "Look again" : "Work on it"}</button>` : ""}
+    ${editBelief === i ? "" : `<button class="small ghost" data-edit="${i}">Change the wording</button>`}</div>
   </div>`).join("")}
-  ${S.beliefs.length < 3 ? `<button class="ghost small" id="addb">Add a belief</button>` : ""}`;
+  ${S.beliefs.length < 3 ? `<button class="ghost small" id="addb">Add a belief</button>` : ""}
+  <div class="card"><h2>Your song and quote</h2>
+  ${editExtras ? `<label for="st">A song that lifts you</label><input type="text" id="st" value="${esc(S.song.title)}" placeholder="Title and artist">
+    <label for="su">Link to it</label><input type="url" id="su" value="${esc(S.song.url)}" placeholder="Paste a Spotify, Apple Music or YouTube link">
+    <label for="q">One quote to read out loud each morning</label><textarea id="q" rows="2">${esc(S.quote)}</textarea>
+    <div class="row" style="margin-top:8px"><button class="small" id="exSave">Save</button><button class="small ghost" id="exCancel">Cancel</button></div>`
+  : `<p class="muted">${S.song.title || S.song.url ? "Song: " + esc(S.song.title || S.song.url) : "No song yet."}</p>
+    <p class="muted">${S.quote ? "Quote: " + esc(S.quote) : "No quote yet."}</p>
+    <button class="small ghost" id="exEdit">Change them</button>`}</div>`;
+  app.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => { editBelief = +b.dataset.edit; render(); const t = document.getElementById("eb"); if (t) t.focus(); });
+  const ebs = document.getElementById("ebSave");
+  if (ebs) ebs.onclick = () => { const b = S.beliefs[editBelief], v = document.getElementById("eb").value.trim();
+    if (v && v !== b.text) { b.history.push({ text: b.text, until: today() }); b.text = v; save(); }
+    editBelief = null; render(); };
+  const ebc = document.getElementById("ebCancel"); if (ebc) ebc.onclick = () => { editBelief = null; render(); };
+  const exe = document.getElementById("exEdit"); if (exe) exe.onclick = () => { editExtras = true; render(); };
+  const exs = document.getElementById("exSave");
+  if (exs) exs.onclick = () => { S.song = { title: document.getElementById("st").value.trim(), url: document.getElementById("su").value.trim() }; S.quote = document.getElementById("q").value.trim(); save(); editExtras = false; render(); };
+  const exc = document.getElementById("exCancel"); if (exc) exc.onclick = () => { editExtras = false; render(); };
   app.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { openBelief = +b.dataset.open; render(); });
   const ab = document.getElementById("addb");
-  if (ab) ab.onclick = () => { const t = prompt("The belief, in your own words"); if (t && t.trim()) { S.beliefs.push({ text: t.trim(), before: 50, traps: [], evFor: "", evAgainst: "", friend: "", protects: "", gets: "", costs: "", reframe: "", oldAfter: 50, newBelief: 50, done: false }); save(); render(); } };
+  if (ab) ab.onclick = () => { const t = prompt("The belief, in your own words"); if (t && t.trim()) { S.beliefs.push({ text: t.trim(), before: 50, traps: [], evFor: "", evAgainst: "", friend: "", protects: "", gets: "", costs: "", reframe: "", oldAfter: 50, newBelief: 50, done: false, history: [] }); save(); render(); } };
 }
 
 function renderBelief(i) {
@@ -255,28 +309,97 @@ function chart(keys) {
   </svg>`;
 }
 
+// The wording a belief had on a given day (earlier wordings are kept with the date they changed).
+const wordingOn = (b, k) => { const h = (b.history || []).find(x => x.until > k); return h ? h.text : b.text; };
+
+function renderNotes() {
+  const keys = Object.keys(S.days).filter(k => k <= today() && (S.days[k].intention || S.days[k].moment || S.days[k].good || S.days[k].journal)).sort().reverse();
+  const F = [["all", "Everything"], ["moment", "Belief moments"], ["good", "Went well"], ["intention", "Intentions"], ["journal", "Extra notes"]];
+  const show = (d, f) => noteFilter === "all" || noteFilter === f;
+  const dn = dayIn;
+  app.innerHTML = `<h1>Notes</h1>
+  <p class="muted">Everything you have written, newest first. Read it back now and then and see what you notice. Notes save as you type.</p>
+  <div class="card"><h2>What I notice</h2>
+    <label for="rf">Reading it back, what do I see?</label><textarea id="rf" rows="3">${esc(S.draft)}</textarea>
+    <div class="row" style="margin-top:8px"><button class="small" id="rfSave">Keep this</button></div>
+    ${S.reflections.slice().reverse().map((r, j) => `<div class="step"><p class="muted">${esc(nice(r.date))}</p><textarea data-redit="${S.reflections.length - 1 - j}" rows="3">${esc(r.text)}</textarea>
+      <button class="small ghost" data-rdel="${S.reflections.length - 1 - j}">Delete</button></div>`).join("")}
+  </div>
+  <div class="seg" style="flex-wrap:wrap">${F.map(f => `<button class="small ${noteFilter === f[0] ? "on" : ""}" data-f="${f[0]}">${f[1]}</button>`).join("")}</div>
+  ${(cards => cards || `<p class="muted">${keys.length ? "Nothing under this heading yet." : "Nothing written yet."}</p>`)(keys.map(k => { const d = S.days[k], b = d.watch !== null && S.beliefs[d.watch] ? wordingOn(S.beliefs[d.watch], k) : "";
+    const parts = [
+      show(d, "intention") && d.intention ? `<p><b>Intention:</b> ${esc(d.intention)}${d.kept === true ? " <span class=\"pill\">kept</span>" : d.kept === false ? " <span class=\"pill\">not kept</span>" : ""}</p>` : "",
+      noteFilter === "all" && b ? `<p class="muted">Belief watched: ${esc(b)}</p>` : "",
+      show(d, "moment") && d.moment ? `<p><b>The belief showed up:</b> ${esc(d.moment)}</p>` : "",
+      show(d, "good") && d.good ? `<p><b>Went well:</b> ${esc(d.good)}</p>` : "",
+      noteFilter === "all" && eveDone(d) ? `<p class="muted">Courage and above: ${d.map[5]}%</p>` : "",
+      show(d, "journal") && d.journal ? `<p><b>More:</b> ${esc(d.journal)}</p>` : ""].join("");
+    return parts ? `<div class="card"><p class="muted">Day ${dn(k)} · ${esc(nice(k))}</p>${parts}<button class="small ghost" data-day="${esc(k)}">Open this day</button></div>` : ""; }).join(""))}`;
+  document.getElementById("rf").addEventListener("input", e => { S.draft = e.target.value; save(); });
+  document.getElementById("rfSave").onclick = () => { const v = document.getElementById("rf").value.trim(); if (v) { S.reflections.push({ date: today(), text: v }); S.draft = ""; save(); render(); } };
+  app.querySelectorAll("[data-redit]").forEach(t => t.addEventListener("input", () => { S.reflections[+t.dataset.redit].text = t.value; save(); }));
+  app.querySelectorAll("[data-rdel]").forEach(b => b.onclick = () => { if (confirm("Delete this note?")) { S.reflections.splice(+b.dataset.rdel, 1); save(); render(); } });
+  app.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { noteFilter = b.dataset.f; render(); });
+  app.querySelectorAll("[data-day]").forEach(b => b.onclick = () => { viewDay = b.dataset.day === today() ? null : b.dataset.day; tab = "today"; render(); });
+}
+
 function renderDays() {
   const keys = [...Array(10)].map((_, i) => addDays(S.start, i)), t = today();
   const done = keys.filter(k => status(k) === "full").length, half = keys.filter(k => status(k) === "half").length;
   app.innerHTML = `<h1>Days</h1>
   <div class="card"><div class="grid">
-    ${keys.map((k, i) => `<div class="sq ${k > t ? "future" : status(k)} ${k === t ? "today" : ""}">${i + 1}</div>`).join("")}
+    ${keys.map((k, i) => k > t ? `<div class="sq future">${i + 1}</div>` : `<button class="sq ${status(k)} ${k === t ? "today" : ""}" data-day="${esc(k)}" aria-label="Open day ${i + 1}">${i + 1}</button>`).join("")}
   </div>
   <p class="muted" style="margin-top:12px">Full: morning and evening. Half: one of them. ${done} full, ${half} half so far.</p>
+  <p class="muted">Tap a day to see what you wrote, or to fill it in later.</p>
   <p class="note">The rule: never miss twice.</p></div>
   <div class="card"><h2>Courage and above</h2><p class="muted">The share of each day you put at courage or above.</p>${chart(keys)}</div>
   <div class="card"><h2>Your data</h2>
-    <p class="muted">It lives only in this browser on this device. Save a copy now and then.</p>
-    <div class="row"><button class="small" id="exp">Save a backup</button><button class="small ghost" id="imp">Restore a backup</button></div>
-    <input type="file" id="file" accept="application/json" class="hidden"></div>`;
-  document.getElementById("exp").onclick = () => {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: "application/json" }));
-    a.download = "ten-days-backup-" + today() + ".json"; a.click();
+    <p class="muted">It lives only in this browser on this device. Safari can clear it if the page goes unopened for a week or so; the home-screen icon is safer. The icon and Safari keep separate copies: use one of them, and move between them with a backup.</p>
+    <p class="${S.lastBackup ? "muted" : "note"}">${S.lastBackup ? "Last backup: " + esc(nice(S.lastBackup)) + "." : "No backup yet."}</p>
+    <div class="row"><button class="small" id="exp">Save a backup</button><button class="small ghost" id="imp">Restore a backup</button>
+    ${localStorage.getItem(PREV) ? `<button class="small ghost" id="undo">Undo the last restore</button>` : ""}</div>
+    <input type="file" id="file" accept=".json,application/json" class="hidden"></div>`;
+  app.querySelectorAll("[data-day]").forEach(b => b.onclick = () => { viewDay = b.dataset.day === t ? null : b.dataset.day; tab = "today"; render(); });
+  wireData();
+}
+
+// Backup and restore, shared by the Days tab and the first screen.
+const PREV = KEY + "-before-restore";
+function wireData() {
+  const exp = document.getElementById("exp");
+  if (exp) exp.onclick = async () => {
+    const name = "ten-days-backup-" + today() + ".json", text = JSON.stringify(S, null, 1);
+    const done = () => { S.lastBackup = today(); save(); render(); };
+    try {
+      const file = new File([text], name, { type: "application/json" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: "Ten days backup" }); return done(); }
+    } catch (e) { if (e && e.name === "AbortError") return; }
+    try {
+      const a = document.createElement("a"), u = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+      a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); done();
+    } catch (e) { alert("The backup did not save. Try again, or open the app in Safari and try there."); }
   };
-  const f = document.getElementById("file");
-  document.getElementById("imp").onclick = () => f.click();
-  f.onchange = () => { const r = new FileReader(); r.onload = () => { try { const x = JSON.parse(r.result); if (x && x.v === 1) { S = x; save(); render(); } } catch (e) { alert("That file could not be read."); } }; if (f.files[0]) r.readAsText(f.files[0]); };
+  const f = document.getElementById("file"), imp = document.getElementById("imp");
+  if (imp && f) {
+    imp.onclick = () => f.click();
+    f.onchange = () => {
+      const file = f.files[0]; f.value = ""; if (!file) return;
+      const r = new FileReader();
+      r.onload = () => {
+        let x; try { x = JSON.parse(r.result); } catch (e) { return alert("That file could not be read."); }
+        if (!x || x.v !== 1 || typeof x.start !== "string") return alert("That file is not a Ten days backup.");
+        try { x = upgrade(x); } catch (e) { return alert("That file could not be read."); }
+        const n = Object.keys(x.days).length;
+        if (!confirm(`Replace what is on this device with this backup (${n} days, started ${nice(x.start)})? You can undo this once afterwards.`)) return;
+        const before = localStorage.getItem(KEY); if (before) localStorage.setItem(PREV, before);
+        S = x; save(); tab = "today"; viewDay = null; render();
+      };
+      r.readAsText(file);
+    };
+  }
+  const und = document.getElementById("undo");
+  if (und) und.onclick = () => { if (confirm("Go back to what was on this device before the restore?")) { try { S = upgrade(JSON.parse(localStorage.getItem(PREV))); localStorage.removeItem(PREV); save(); render(); } catch (e) { alert("Nothing to undo."); } } };
 }
 
 function renderEnd() {
